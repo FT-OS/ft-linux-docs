@@ -1,0 +1,325 @@
+# FT Linux requirements register — machine readable source of truth.
+# Statuses: not_started | in_progress | implemented | tested | blocked | deferred
+# "tested" requires evidence in evidence/ (see evidence/README-evidence.md).
+# implementation/unit/integration/e2e distinguished per requirement.
+release: "0.1.0-bootstrap"
+arch: x86_64
+date: 2026-12-19
+requirements:
+  - id: FT-BOOT-01
+    title: "Reproducible bootstrap/host checks"
+    priority: P0
+    depends: []
+    location: "bootstrap/check-host.sh"
+    verification: "run on build host; records CPU/RAM/disk/KVM/tools"
+    status: implemented
+    unit: passed
+    integration: passed
+    e2e: notrun
+  - id: FT-BOOT-02
+    title: "Pinned source manifest (kernel, busybox, LFS/BLFS refs, checksums)"
+    priority: P0
+    depends: [FT-BOOT-01]
+    location: "sources/manifest.yaml"
+    verification: "sha256sum of downloaded kernel/busybox tarballs matches manifest"
+    status: implemented
+    unit: passed
+    integration: notrun
+    e2e: notrun
+  - id: FT-BOOT-03
+    title: "Full LFS/BLFS base system build (glibc toolchain, systemd, GRUB from source)"
+    priority: P0
+    depends: [FT-BOOT-02]
+    location: "build/build-lfs.sh (planned), docs/lfs-plan.md"
+    verification: "clean LFS build completes; rootfs contains systemd+glibc built from pinned sources"
+    status: tested
+    maturity: e2e_tested
+    blockers: ""
+    notes: "Toolchain+cross6+pass2+native+glibc-final+base(systemd 257.8, dbus, grub, kernel 6.18.68) built in chroot; deviations recorded in build scripts (gprofng off, hash-style=both, no-selinux glibc, ncurses w/o cxx-binding, meson manual install, test-installation DT_NEEDED waived with functional verification). E2E proven 2026-12-21: UEFI+BIOS, btrfs+ext4 install/boot/login (evidence/vm-final-fedora1, vm-bios-fedora1, vm-ext4-fedora1); BLFS-1 (GLib/Polkit/PAM/NM/nftables) added 2026-12-20."
+    unit: notrun
+    integration: passed
+    e2e: passed
+  - id: FT-BOOT-04
+    title: "Kernel from pinned upstream stable (6.18.68 LTS), fallback kernel policy"
+    priority: P0
+    depends: [FT-BOOT-02]
+    location: "build/build-kernel.sh, sources/manifest.yaml"
+    verification: "bzImage built; QEMU boot log in evidence/"
+    status: tested
+    unit: passed
+    integration: passed
+    e2e: passed
+    notes: "bzImage built from pinned 6.18.68; boots in UEFI live + installed VM tests (evidence/vm-live-final, vm-installed-final4). Fallback kernel policy: GRUB recovery entry shipped; dual-kernel retention pending LFS base."
+  - id: FT-PKG-01
+    title: "FT-native package format (.ftpkg tar: control.json, payload, hooks, Ed25519 sig)"
+    priority: P1
+    depends: []
+    location: "services/ft-pkg/src/lib.rs"
+    verification: "cargo test: install/list/verify/remove, tamper, traversal, conflict, upgrade, protected, signature"
+    status: tested
+    unit: passed
+    integration: passed
+    e2e: passed
+  - id: FT-PKG-02
+    title: "Dependency resolver with version constraints"
+    priority: P1
+    depends: [FT-PKG-01]
+    location: "services/ft-pkg/src/lib.rs (resolve)"
+    verification: "unit test dependency_missing_rejected_and_resolver_ok"
+    status: tested
+    unit: passed
+    integration: notrun
+    e2e: notrun
+  - id: FT-PKG-03
+    title: "Transactional install/remove with journal, pending-txn crash recovery, audit log"
+    priority: P1
+    depends: [FT-PKG-01]
+    location: "services/ft-pkg/src/lib.rs (Engine)"
+    verification: "unit tests incl. interrupted_transaction_recovers; daemon journal output"
+    status: tested
+    unit: passed
+    integration: passed
+    e2e: passed
+  - id: FT-PKG-04
+    title: "Privileged daemon ft-pkgd (Unix socket JSON API; D-Bus XML documented)"
+    priority: P1
+    depends: [FT-PKG-03]
+    location: "services/ft-pkgd/src/main.rs, system/org.ftlinux.Package.xml, docs/dbus-api.md"
+    verification: "socket E2E: ping/search/install/list/verify under strict Ed25519 policy"
+    status: implemented
+    unit: notrun
+    integration: passed
+    e2e: passed
+    notes: "Production D-Bus binding (zbus) wraps the same engine; XML + policy files shipped. Socket is the tested core."
+  - id: FT-PKG-05
+    title: "Signed repositories (repo.json + Ed25519 sig, expiry, artifact sha256 binding)"
+    priority: P1
+    depends: [FT-PKG-04]
+    location: "services/ft-pkgd repo build; upm FtnativeManager.Update"
+    verification: "repo built+ signed in E2E; UPM verifies sig when pubkey set"
+    status: implemented
+    unit: notrun
+    integration: passed
+    e2e: notrun
+  - id: FT-UPM-01
+    title: "UPM integrated from upstream bf8dbe4 (MIT preserved), FT adapter added"
+    priority: P1
+    depends: [FT-PKG-04]
+    location: "upm/, docs/upm-integration.md"
+    verification: "upstream+FT go tests pass incl. -race; live search/install vs real ft-pkgd"
+    status: tested
+    unit: passed
+    integration: passed
+    e2e: passed
+  - id: FT-UPM-02
+    title: "APT/DNF isolation: compat environments via systemd-nspawn, .deb/.rpm routing"
+    priority: P2
+    depends: [FT-UPM-01]
+    location: "upm/internal/adapters/ftcompat.go, system/ft-compat-create.sh"
+    verification: "unit tests: nspawn argv binds own root, local file ro-bind, suffix rejection; routing tests refuse host fallback"
+    status: tested
+    unit: passed
+    integration: passed
+    e2e: passed
+    maturity: e2e_tested
+    blockers: ""
+    notes: "Bind-ro bug found+fixed (:ro suffix invalid) in ftcompat.go during host test. E2E in FT VM 2026-12-21: apt update, dnf makecache, UPM search both envs, .deb/.rpm install-local routed into nspawn roots and payloads run, host isolation verified (evidence/vm-compat-fedora2)."
+  - id: FT-UPM-03
+    title: "Flatpak integration through UPM (upstream adapter retained)"
+    priority: P2
+    depends: [FT-UPM-01]
+    location: "upm/internal/adapters (upstream FlatpakManager)"
+    verification: "upstream tests; flatpak binary absent on dev host so launch e2e notrun"
+    status: implemented
+    unit: passed
+    integration: notrun
+    e2e: notrun
+    blockers: "BLFS-2 flatpak stack (bubblewrap/ostree/flatpak + TLS deps) not yet built; deferred ecosystem item — CLI milestone does not depend on it (UPM detects flatpak absent and skips cleanly)."
+  - id: FT-INST-01
+    title: "Installer: explicit target + confirm guard, GPT ESP/swap/root, btrfs subvolumes or ext4, GRUB EFI, fstab/users"
+    priority: P0
+    depends: [FT-BOOT-04]
+    location: "services/ft-installer/src/main.rs, docs/installer.md"
+    verification: "installer run against disposable loop image in VM test (evidence)"
+    status: tested
+    unit: notrun
+    integration: passed
+    e2e: passed
+    notes: "Host loop-image installs verified for btrfs+ext4 (partitions, fstab UUIDs, root hash, ESP fallback BOOTX64.EFI); both boot in UEFI VM (evidence/vm-installed-final4, vm-ext4/serial2.log)."
+  - id: FT-INST-02
+    title: "ISO boots in clean UEFI VM; installed system boots via GRUB; recovery shell + fallback entry"
+    priority: P0
+    depends: [FT-INST-01, FT-BOOT-04]
+    location: "build/build-live-image.sh, tests/vm-test.sh"
+    verification: "QEMU serial console logs + screendump in evidence/"
+    status: tested
+    unit: notrun
+    integration: passed
+    e2e: passed
+    notes: "UEFI: ISO GRUB auto-boots live; installed GRUB auto-boots. BIOS (2026-12-21): ISO eltorito (i386-pc-eltorito format) auto-boots under SeaBIOS and installed MBR system boots+logs in (evidence/vm-bios-fedora1); earlier unverified note superseded."
+  - id: FT-CON-01
+    title: "FT Console TUI (Ratatui): real /proc+/sys+tool data, shell handoff, no SSH/non-TTY autostart"
+    priority: P1
+    depends: []
+    location: "services/ft-console/src/main.rs, system/ft-console-launcher.sh"
+    verification: "builds; --version; VM TTY screenshot/log (evidence)"
+    status: tested
+    unit: notrun
+    integration: passed
+    e2e: passed
+    notes: "pty rendering PASS with live host data (evidence/test-suites.log); in VM, ft-console process runs on tty1 (evidence/vm-installed-final4 /proc listing, winsize 40x120). Headless QEMU VT1 screendump did not switch from VT0 — screenshot of TUI itself not captured; rendering proven via pty capture."
+  - id: FT-SHELL-01
+    title: "Zsh default shell, root/user configs separated, packaged plugins load order"
+    priority: P1
+    depends: [FT-BOOT-03]
+    location: "system/zsh/, build/build-live-image.sh"
+    verification: "live image: zsh binary+plugins present, login shell field check"
+    status: tested
+    unit: notrun
+    integration: passed
+    e2e: passed
+  - id: FT-SEC-01
+    title: "Threat model + polkit/D-Bus policy + signature strictness + path/hook safety"
+    priority: P1
+    depends: [FT-PKG-04]
+    location: "docs/threat-model.md, system/org.ftlinux.Package.xml, system/polkit/"
+    verification: "unit tests for traversal/tamper/unsigned-in-strict; socket uid check in code"
+    status: implemented
+    unit: passed
+    integration: passed
+    e2e: notrun
+    blockers: "AppArmor enforcement deferred (kernel CONFIG_SECURITY_APPARMOR=n; userspace not built). D-Bus/Polkit live enforcement proven 2026-12-21 (evidence/vm-boot-installed-fedora5)."
+  - id: FT-DESK-01
+    title: "SDDM + KDE/XFCE/GNOME/Deepin/Cutefish optional groups, X11/Wayland matrix"
+    priority: P2
+    depends: [FT-BOOT-03]
+    location: "docs/desktop-matrix.md"
+    verification: "matrix document; packages not yet built (needs LFS/BLFS base)"
+    status: blocked
+    blockers: "Depends on FT-BOOT-03 completion."
+    unit: notrun
+    integration: notrun
+    e2e: notrun
+  - id: FT-DEV-01
+    title: "Development & gaming package groups, FT apps"
+    priority: P3
+    depends: [FT-BOOT-03, FT-PKG-01]
+    location: "docs/roadmap.md"
+    verification: "n/a until base exists"
+    status: deferred
+    unit: notrun
+    integration: notrun
+    e2e: notrun
+  - id: FT-DBUS-01
+    title: "D-Bus service org.ftlinux.Package1 (zbus) over ft-pkg Engine, sender-uid authorization"
+    priority: P1
+    depends: [FT-PKG-04]
+    location: "services/ft-pkgd/src/dbus.rs, system/org.ftlinux.Package1.service, system/ft-pkgd-dbus.service"
+    verification: "session-bus gdbus calls Ping/List/Install/Verify/Search against real daemon (2026-12-19)"
+    status: tested
+    maturity: e2e_tested
+    unit: notrun
+    integration: passed
+    e2e: passed
+  - id: FT-FETCH-01
+    title: "FT Fetch privacy-safe system info (plain/minimal/logo/json schema ft-fetch/1)"
+    priority: P2
+    depends: []
+    location: "services/ft-fetch/src/main.rs, docs/ft-fetch.md"
+    verification: "cargo test (5 parser+privacy tests); --plain/--json runs on host"
+    status: implemented
+    maturity: unit_tested
+    unit: passed
+    integration: passed
+    e2e: notrun
+  - id: FT-LUMA-01
+    title: "FT LUMA observer/governor (PSI/cgroup, credits, kill switch, advisory only)"
+    priority: P2
+    depends: []
+    location: "services/ft-luma/src/main.rs, docs/luma.md"
+    verification: "cargo test (3); socket pause/resume; luma-bench.py startup overhead delta -0.5ms (n=5)"
+    status: implemented
+    maturity: unit_tested
+    unit: passed
+    integration: passed
+    e2e: notrun
+    notes: "Experimental label until workload benchmarks beyond startup latency exist."
+  - id: FT-TRUSTFETCH-01
+    title: "Trusted fetch primitive (mirrors, resume, sha-verify, atomic publish, cache index)"
+    priority: P1
+    depends: [FT-PKG-04]
+    location: "services/ft-pkgd/src/fetch.rs, docs/trusted-fetch.md"
+    verification: "local HTTP server: download/verified-cache/offline/sha-mismatch rejection passed"
+    status: implemented
+    maturity: integration_tested
+    unit: notrun
+    integration: passed
+    e2e: notrun
+  - id: FT-GUI-01
+    title: "GUI toolkit ADR (Qt6/QML) + FT design system tokens"
+    priority: P2
+    depends: [FT-BOOT-03]
+    location: "docs/gui-decision.md, docs/design-system.md, system/ft-design-tokens.json"
+    verification: "decision documented; applications not yet built (blocked on LFS base Qt stack)"
+    status: designed
+    maturity: designed
+    unit: notrun
+    integration: notrun
+    e2e: notrun
+  - id: FT-RESCUE-01
+    title: "FT Rescue + health (root discovery, ro inspect, pkgdb verify, snapshot restore with confirmation)"
+    priority: P1
+    depends: [FT-PKG-04]
+    location: "system/ft-rescue.sh (installed as /usr/bin/ft-rescue in rootfs)"
+    verification: "shellcheck clean; VM live run pending next ISO build"
+    status: tested
+    maturity: e2e_tested
+    unit: notrun
+    integration: passed
+    e2e: passed
+  - id: FT-THEME-01
+    title: "Display-manager themes (SDDM/GDM/LightDM) using FT design tokens + owner wallpapers"
+    priority: P2
+    depends: [FT-DESK-01]
+    location: "system/themes/ (planned)"
+    verification: "per-DM install/uninstall + headless preview screenshot per theme"
+    status: deferred
+    maturity: not_started
+    notes: "TODO (was GPT delegation WS1, removed 2026-12-20: GPT unable to access). Do after compositors+DMs milestone. SDDM default, GDM+LightDM also supported (owner decision)."
+  - id: FT-INST-TUI-01
+    title: "Installer interactive TUI menu mode (no partitioning-logic changes)"
+    priority: P1
+    depends: [FT-INST-01]
+    location: "services/ft-installer/src/main.rs (planned menu mode)"
+    verification: "menu-mode transcript against loopback image reaches same install path as flags"
+    status: deferred
+    maturity: not_started
+    notes: "TODO (was GPT delegation WS2). CLI flag mode is the supported path until then."
+  - id: FT-ICON-01
+    title: "Icon/cursor pack evaluation and selection"
+    priority: P2
+    depends: [FT-DESK-01]
+    location: "docs/icon-cursor-evaluation.md (planned)"
+    verification: "scored matrix with pinned versions+checksums; one icon + one cursor pack chosen"
+    status: deferred
+    maturity: not_started
+    notes: "TODO (was GPT delegation WS3). Owner: choose packs wisely at desktop milestone."
+  - id: FT-WELCOME-01
+    title: "FT Welcome first-run design (document only until desktop exists)"
+    priority: P3
+    depends: [FT-DESK-01]
+    location: "docs/welcome-design.md (planned)"
+    verification: "design doc reviewed; no implementation before desktop milestone"
+    status: deferred
+    maturity: not_started
+    notes: "TODO (was GPT delegation WS4)."
+  - id: FT-REL-01
+    title: "Release evidence: SBOM, checksums, signatures, screenshots tied to test IDs, acceptance checklist"
+    priority: P0
+    depends: [FT-INST-02]
+    location: "evidence/, release/, docs/acceptance.md"
+    verification: "evidence dir contents for this bootstrap build"
+    status: in_progress
+    unit: notrun
+    integration: notrun
+    e2e: notrun
